@@ -17,6 +17,7 @@ export interface SidePanelAppProps {
   onCopyText?: (text: string) => void | Promise<void>;
   onExport?: (markdown: string, fileName: string) => void | Promise<void>;
   subscribeChanges?: (listener: () => void) => () => void;
+  getShortcut?: () => Promise<string | null>;
 }
 
 const DEFAULT_PAGE_SIZE = 50;
@@ -78,6 +79,19 @@ function defaultSubscribeChanges(listener: () => void): () => void {
   };
 }
 
+async function defaultGetShortcut(): Promise<string | null> {
+  if (typeof browser === 'undefined' || !browser.commands?.getAll) {
+    return 'Ctrl+Shift+Y';
+  }
+  try {
+    const commands = await browser.commands.getAll();
+    const saveCmd = commands.find((cmd) => cmd.name === 'save-selection');
+    return saveCmd?.shortcut || null;
+  } catch {
+    return 'Ctrl+Shift+Y';
+  }
+}
+
 export function SidePanelApp({
   repo: repoProp,
   pageSize = DEFAULT_PAGE_SIZE,
@@ -88,6 +102,7 @@ export function SidePanelApp({
   onCopyText = defaultCopyText,
   onExport = defaultExportMarkdown,
   subscribeChanges = defaultSubscribeChanges,
+  getShortcut = defaultGetShortcut,
 }: SidePanelAppProps) {
   const repo = useMemo(() => repoProp ?? createGlintRepository(), [repoProp]);
   const [items, setItems] = useState<Glint[]>([]);
@@ -102,6 +117,7 @@ export function SidePanelApp({
   const [selectedTag, setSelectedTag] = useState('');
 
   const [exportedFeedback, setExportedFeedback] = useState(false);
+  const [shortcut, setShortcut] = useState<string | null>('Ctrl+Shift+Y');
   const [undoTarget, setUndoTarget] = useState<Glint | null>(null);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const exportTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -188,6 +204,18 @@ export function SidePanelApp({
       void refreshTags();
     });
   }, [subscribeChanges, loadItems, refreshTags, limit]);
+
+  useEffect(() => {
+    let active = true;
+    void getShortcut().then((value) => {
+      if (active) {
+        setShortcut(value);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [getShortcut]);
 
   useEffect(() => {
     return () => {
@@ -411,6 +439,20 @@ export function SidePanelApp({
           </button>
         </div>
       )}
+
+      <footer className="mt-6 border-t border-gray-200 pt-3 text-center text-[11px] text-gray-400">
+        {shortcut ? (
+          <span>
+            快捷键：<kbd className="rounded border border-gray-200 bg-white px-1 py-0.5 font-mono text-gray-600">{shortcut}</kbd>
+            {' · '}可在 <code className="text-gray-500">chrome://extensions/shortcuts</code> 修改
+          </span>
+        ) : (
+          <span>
+            快捷键未绑定（可能存在冲突），请在{' '}
+            <code className="text-gray-500">chrome://extensions/shortcuts</code> 设置
+          </span>
+        )}
+      </footer>
 
       {undoTarget && (
         <div

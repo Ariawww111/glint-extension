@@ -11,6 +11,7 @@ import { createGlintRepository } from '../src/storage/dexieRepository';
 
 const CONTEXT_MENU_ID = 'save-selection';
 const COMMAND_SAVE_SELECTION = 'save-selection';
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 function registerContextMenu() {
   browser.contextMenus
@@ -70,6 +71,9 @@ export default defineBackground(() => {
 
   // Ensure context menu exists when service worker starts cleanly.
   registerContextMenu();
+
+  // Clean up soft-deleted records older than 30 days on startup.
+  repo.purgeDeleted(THIRTY_DAYS_MS).catch(console.error);
 
   browser.runtime.onMessage.addListener((message: GlintMessage, _sender, sendResponse) => {
     if (message?.type === 'SAVE_SELECTION') {

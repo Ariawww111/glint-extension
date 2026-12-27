@@ -19,4 +19,10 @@ test('generates expected MV3 manifest', () => {
   expect(manifest.commands?.['save-selection']?.suggested_key?.default).toBe('Ctrl+Shift+Y');
   expect(manifest.side_panel?.default_path).toBeTruthy();
   expect(manifest.content_scripts?.[0]?.matches).toEqual(expect.arrayContaining(['https://*/*']));
+
+  for (const size of ['16', '32', '48', '128']) {
+    const iconRelPath = manifest.icons?.[size];
+    expect(iconRelPath).toBeTruthy();
+    expect(fs.existsSync(path.resolve('.output/chrome-mv3', iconRelPath))).toBe(true);
+  }
 });

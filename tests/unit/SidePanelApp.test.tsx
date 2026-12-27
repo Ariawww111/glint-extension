@@ -90,7 +90,7 @@ describe('SidePanelApp', () => {
     render(
       <SidePanelApp
         repo={repo}
-        undoDurationMs={50}
+        undoDurationMs={250}
         subscribeChanges={() => () => {}}
       />,
     );
@@ -243,5 +243,26 @@ describe('SidePanelApp', () => {
     expect(filteredMd).toContain('- 标签：#MVP');
     expect(filteredMd).toContain('- 备注：核心备注');
     expect(filteredMd).not.toContain('另一条无关记录');
+  });
+
+  it('displays active shortcut and shows conflict hint when unbound', async () => {
+    const { unmount } = render(
+      <SidePanelApp
+        repo={repo}
+        subscribeChanges={() => () => {}}
+        getShortcut={async () => 'Alt+Shift+G'}
+      />,
+    );
+    expect(await screen.findByText('Alt+Shift+G')).toBeInTheDocument();
+    unmount();
+
+    render(
+      <SidePanelApp
+        repo={repo}
+        subscribeChanges={() => () => {}}
+        getShortcut={async () => null}
+      />,
+    );
+    expect(await screen.findByText(/快捷键未绑定/)).toBeInTheDocument();
   });
 });
