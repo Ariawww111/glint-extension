@@ -92,4 +92,40 @@ describe('GlintCard', () => {
     fireEvent.click(screen.getByRole('button', { name: '收起' }));
     expect(paragraph.className).toContain('line-clamp-6');
   });
+
+  it('renders note and tags, fires onTagClick, and supports inline editing', async () => {
+    const onTagClick = vi.fn();
+    const onUpdate = vi.fn().mockResolvedValue(undefined);
+    const glint = makeGlint({ note: '初始备注', tags: ['产品', '思考'] });
+
+    render(
+      <GlintCard
+        glint={glint}
+        now={baseNow}
+        onOpen={vi.fn()}
+        onCopy={vi.fn()}
+        onDelete={vi.fn()}
+        onUpdate={onUpdate}
+        onTagClick={onTagClick}
+      />,
+    );
+
+    expect(screen.getByText('初始备注')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '#产品' }));
+    expect(onTagClick).toHaveBeenCalledWith('产品');
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+    fireEvent.change(screen.getByLabelText('备注'), { target: { value: '更新后的备注' } });
+    fireEvent.change(screen.getByLabelText('标签'), { target: { value: '#架构，MVP 架构' } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    });
+
+    expect(onUpdate).toHaveBeenCalledWith(glint, {
+      note: '更新后的备注',
+      tags: ['架构', 'MVP'],
+    });
+    expect(screen.queryByLabelText('备注')).not.toBeInTheDocument();
+  });
 });

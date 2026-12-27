@@ -21,6 +21,19 @@ export function isValidCapture(raw: string): boolean {
   return normalizeText(raw).length > 0;
 }
 
+export function parseTagInput(raw: string): string[] {
+  const seen = new Set<string>();
+  const tags: string[] = [];
+  for (const part of raw.split(/[\s,，]+/)) {
+    const cleaned = part.replace(/^#+/, '').trim();
+    if (cleaned.length > 0 && !seen.has(cleaned)) {
+      seen.add(cleaned);
+      tags.push(cleaned);
+    }
+  }
+  return tags;
+}
+
 export function isDuplicate(
   last: LastCapture | null | undefined,
   next: { url: string; text: string },

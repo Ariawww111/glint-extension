@@ -5,6 +5,7 @@ import {
   isDuplicate,
   isValidCapture,
   normalizeText,
+  parseTagInput,
 } from '../../src/core/capture';
 
 describe('capture utilities', () => {
@@ -46,5 +47,14 @@ describe('capture utilities', () => {
 
     // Clock skew (now < last.at) is not duplicate
     expect(isDuplicate(last, { url: last.url, text: 'Hello\nworld' }, 9_999)).toBe(false);
+  });
+
+  it('parses tag input separated by whitespace or English/Chinese commas and deduplicates', () => {
+    expect(parseTagInput('  #产品, 灵感，#AI  产品 , , # ')).toEqual([
+      '产品',
+      '灵感',
+      'AI',
+    ]);
+    expect(parseTagInput('   ')).toEqual([]);
   });
 });
