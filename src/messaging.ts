@@ -14,10 +14,15 @@ export interface ShowToastMessage {
   message: string;
 }
 
+export interface GlintsChangedMessage {
+  type: 'GLINTS_CHANGED';
+}
+
 export type GlintMessage =
   | SaveSelectionMessage
   | GetSelectionMessage
-  | ShowToastMessage;
+  | ShowToastMessage
+  | GlintsChangedMessage;
 
 export type SaveSelectionResponse =
   | { ok: true; status: 'saved' | 'duplicate'; id?: string }

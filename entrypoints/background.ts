@@ -4,6 +4,7 @@ import type {
   GetSelectionMessage,
   GetSelectionResponse,
   GlintMessage,
+  GlintsChangedMessage,
   ShowToastMessage,
 } from '../src/messaging';
 import { createGlintRepository } from '../src/storage/dexieRepository';
@@ -48,6 +49,13 @@ async function notifyTabToast(tabId: number, message: string): Promise<void> {
   }
 }
 
+function notifyGlintsChanged(): void {
+  const payload: GlintsChangedMessage = { type: 'GLINTS_CHANGED' };
+  browser.runtime.sendMessage(payload).catch(() => {
+    // Side panel may not be open; ignore missing receiver errors.
+  });
+}
+
 export default defineBackground(() => {
   const repo = createGlintRepository();
   const captureService = createCaptureService(repo);
@@ -71,7 +79,12 @@ export default defineBackground(() => {
           url: message.url,
           title: message.title,
         })
-        .then(sendResponse)
+        .then((res) => {
+          if (res.ok && res.status === 'saved') {
+            notifyGlintsChanged();
+          }
+          sendResponse(res);
+        })
         .catch((err) => {
           sendResponse({
             ok: false,
@@ -109,6 +122,9 @@ export default defineBackground(() => {
         title: selection.title || activeTab?.title || '',
       });
       if (res.ok) {
+        if (res.status === 'saved') {
+          notifyGlintsChanged();
+        }
         await notifyTabToast(tabId, '已记录');
       }
     })();
@@ -138,8 +154,13 @@ export default defineBackground(() => {
       }
 
       const res = await captureService.saveSelection({ text, url, title });
-      if (res.ok && tabId !== undefined) {
-        await notifyTabToast(tabId, '已记录');
+      if (res.ok) {
+        if (res.status === 'saved') {
+          notifyGlintsChanged();
+        }
+        if (tabId !== undefined) {
+          await notifyTabToast(tabId, '已记录');
+        }
       }
     })();
   });
