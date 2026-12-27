@@ -107,9 +107,10 @@ interface GlintRepository {
   remove(id: string): Promise<void>;                  // 软删除
   restore(id: string): Promise<void>;                 // 撤销删除
   all(): Promise<Glint[]>;                            // 导出用
+  purgeDeleted(olderThanMs: number): Promise<number>; // 物理清理软删除记录
 }
 ```
-已软删除超过 30 天的记录在启动时物理清理（MVP 可选）。
+已软删除超过 30 天的记录在启动时物理清理（MVP 可选）。`DexieGlintRepository` 构造函数支持注入 `dbName`、`now`、`newId`，便于测试。
 
 ## 7. 核心流程
 
