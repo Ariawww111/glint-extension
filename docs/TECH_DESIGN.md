@@ -40,8 +40,9 @@ flowchart LR
 关键约束：Content Script 运行在网页的源下，访问不到扩展的 IndexedDB，所以**所有写入都经由 Background 完成**。Side Panel 与 Background 同属扩展源，可以直接通过 Repository 读写同一个库，并通过 Dexie `liveQuery` 自动感知新增数据。
 
 ## 4. 目录结构（规划）
+项目直接位于仓库根目录。
 ```
-glint/
+（仓库根目录）
 ├─ entrypoints/
 │  ├─ background.ts          # 命令、右键菜单、消息路由
 │  ├─ content/index.tsx      # 选区监听、悬浮按钮、toast
