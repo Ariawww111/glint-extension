@@ -1,14 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  aiSummaryFileName,
+  createAiService,
+  mergeAiRefineIntoGlint,
+  type AiService,
+} from '../core/ai';
 import { exportFileName, glintsToMarkdown } from '../core/markdown';
 import { PLATFORM_LABELS } from '../core/platform';
 import type { Glint, Platform } from '../core/types';
 import type { GlintMessage } from '../messaging';
+import {
+  createLocalStorageAiConfigStore,
+  DEFAULT_AI_CONFIG,
+  isAiConfigured,
+  type AiConfig,
+  type AiConfigStore,
+} from '../storage/aiConfig';
 import { createGlintRepository } from '../storage/dexieRepository';
 import type { GlintRepository, ListQuery } from '../storage/repository';
+import { AiSettingsModal } from './AiSettingsModal';
+import { AiSummaryModal } from './AiSummaryModal';
 import { GlintCard } from './GlintCard';
 
 export interface SidePanelAppProps {
   repo?: GlintRepository;
+  aiService?: AiService;
+  aiConfigStore?: AiConfigStore;
   pageSize?: number;
   undoDurationMs?: number;
   searchDebounceMs?: number;
@@ -94,6 +111,8 @@ async function defaultGetShortcut(): Promise<string | null> {
 
 export function SidePanelApp({
   repo: repoProp,
+  aiService: aiServiceProp,
+  aiConfigStore: aiConfigStoreProp,
   pageSize = DEFAULT_PAGE_SIZE,
   undoDurationMs = DEFAULT_UNDO_DURATION_MS,
   searchDebounceMs = DEFAULT_SEARCH_DEBOUNCE_MS,
@@ -105,6 +124,23 @@ export function SidePanelApp({
   getShortcut = defaultGetShortcut,
 }: SidePanelAppProps) {
   const repo = useMemo(() => repoProp ?? createGlintRepository(), [repoProp]);
+  const aiService = useMemo(() => aiServiceProp ?? createAiService(), [aiServiceProp]);
+  const aiConfigStore = useMemo(
+    () => aiConfigStoreProp ?? createLocalStorageAiConfigStore(),
+    [aiConfigStoreProp],
+  );
+  const [aiConfig, setAiConfig] = useState<AiConfig>(() => aiConfigStore.load());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsHint, setSettingsHint] = useState<string | null>(null);
+  const [refiningIds, setRefiningIds] = useState<Record<string, boolean>>({});
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryCount, setSummaryCount] = useState(0);
+  const [summaryMarkdown, setSummaryMarkdown] = useState('');
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+
   const [items, setItems] = useState<Glint[]>([]);
   const [availableTags, setAvailableTags] = useState<string[]>([]);
   const [limit, setLimit] = useState(pageSize);
@@ -307,9 +343,95 @@ export function SidePanelApp({
     setSelectedTag((prev) => (prev === tag ? '' : tag));
   }, []);
 
+  const aiReady = isAiConfigured(aiConfig);
+
+  const handleSaveAiConfig = useCallback(
+    (next: AiConfig) => {
+      aiConfigStore.save(next);
+      setAiConfig(aiConfigStore.load());
+      setSettingsOpen(false);
+      setSettingsHint(null);
+      setAiError(null);
+    },
+    [aiConfigStore],
+  );
+
+  const handleClearAiConfig = useCallback(() => {
+    aiConfigStore.clear();
+    setAiConfig({ ...DEFAULT_AI_CONFIG });
+    setSettingsOpen(false);
+    setSettingsHint(null);
+  }, [aiConfigStore]);
+
+  const handleAiRefine = useCallback(
+    async (glint: Glint) => {
+      if (!isAiConfigured(aiConfig)) {
+        setSettingsHint('请先配置 AI 模型，再使用「AI 整理」自动提炼观点与标签。');
+        setSettingsOpen(true);
+        return;
+      }
+
+      setAiError(null);
+      setRefiningIds((prev) => ({ ...prev, [glint.id]: true }));
+      try {
+        const result = await aiService.refineGlint(glint, aiConfig);
+        const patch = mergeAiRefineIntoGlint(glint, result);
+        await repo.update(glint.id, patch);
+        await Promise.all([loadItems(limit), refreshTags()]);
+      } catch (err) {
+        setAiError(err instanceof Error ? err.message : 'AI 整理失败，请稍后重试');
+      } finally {
+        setRefiningIds((prev) => {
+          const next = { ...prev };
+          delete next[glint.id];
+          return next;
+        });
+      }
+    },
+    [aiConfig, aiService, repo, loadItems, refreshTags, limit],
+  );
+
+  const runAiSummary = useCallback(async () => {
+    if (!isAiConfigured(aiConfig)) {
+      setSummaryOpen(false);
+      setSettingsHint('请先配置 AI 模型，再使用「AI 总结」归纳灵感主题。');
+      setSettingsOpen(true);
+      return;
+    }
+
+    setSummaryOpen(true);
+    setSummaryLoading(true);
+    setSummaryError(null);
+    setSummaryMarkdown('');
+
+    try {
+      const records = hasActiveFilters
+        ? await repo.list({
+            ...buildFilterQuery(),
+            offset: 0,
+            limit: Number.MAX_SAFE_INTEGER,
+          })
+        : await repo.all();
+      setSummaryCount(records.length);
+      const md = await aiService.summarizeGlints(records, aiConfig);
+      setSummaryMarkdown(md);
+    } catch (err) {
+      setSummaryError(err instanceof Error ? err.message : 'AI 总结生成失败，请稍后重试');
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, [aiConfig, hasActiveFilters, repo, buildFilterQuery, aiService]);
+
+  const handleExportAiSummary = useCallback(
+    async (markdown: string) => {
+      await onExport(markdown, aiSummaryFileName(now()));
+    },
+    [onExport, now],
+  );
+
   return (
     <main className="min-h-screen bg-gray-50 p-4 pb-16 text-gray-900">
-      <header className="mb-3 flex items-center justify-between border-b border-gray-200 pb-3">
+      <header className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-3">
         <div className="flex items-baseline gap-2">
           <h1 className="text-lg font-semibold tracking-tight">Glint</h1>
           {!loading && items.length > 0 && (
@@ -318,15 +440,70 @@ export function SidePanelApp({
             </span>
           )}
         </div>
-        <button
-          type="button"
-          disabled={loading || items.length === 0}
-          onClick={() => void handleExport()}
-          className="rounded-md border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {exportedFeedback ? '已导出' : '导出 Markdown'}
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={loading || items.length === 0}
+            onClick={() => void runAiSummary()}
+            className="rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            ✨ AI 总结
+          </button>
+          <button
+            type="button"
+            disabled={loading || items.length === 0}
+            onClick={() => void handleExport()}
+            className="rounded-md border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {exportedFeedback ? '已导出' : '导出 Markdown'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsHint(null);
+              setSettingsOpen(true);
+            }}
+            className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100"
+          >
+            {aiReady && (
+              <span
+                className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500"
+                aria-hidden="true"
+              />
+            )}
+            AI 设置
+          </button>
+        </div>
       </header>
+
+      {aiError && (
+        <div
+          role="alert"
+          className="mb-3 flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+        >
+          <span className="leading-relaxed">{aiError}</span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsHint(null);
+                setSettingsOpen(true);
+              }}
+              className="font-medium underline hover:text-red-900"
+            >
+              AI 设置
+            </button>
+            <button
+              type="button"
+              onClick={() => setAiError(null)}
+              aria-label="关闭错误提示"
+              className="rounded px-1 text-red-500 hover:bg-red-100"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
 
       <section className="mb-3 space-y-2" aria-label="搜索与筛选">
         <input
@@ -423,6 +600,8 @@ export function SidePanelApp({
               onDelete={handleDelete}
               onUpdate={handleUpdate}
               onTagClick={handleTagClick}
+              onAiRefine={handleAiRefine}
+              aiRefining={Boolean(refiningIds[glint.id])}
             />
           ))}
         </section>
@@ -469,6 +648,37 @@ export function SidePanelApp({
             撤销
           </button>
         </div>
+      )}
+
+      {settingsOpen && (
+        <AiSettingsModal
+          config={aiConfig}
+          hint={settingsHint}
+          onSave={handleSaveAiConfig}
+          onClear={handleClearAiConfig}
+          onClose={() => {
+            setSettingsOpen(false);
+            setSettingsHint(null);
+          }}
+        />
+      )}
+
+      {summaryOpen && (
+        <AiSummaryModal
+          loading={summaryLoading}
+          count={summaryCount}
+          markdown={summaryMarkdown}
+          error={summaryError}
+          onRetry={() => void runAiSummary()}
+          onOpenSettings={() => {
+            setSummaryOpen(false);
+            setSettingsHint(null);
+            setSettingsOpen(true);
+          }}
+          onCopy={onCopyText}
+          onExport={handleExportAiSummary}
+          onClose={() => setSummaryOpen(false)}
+        />
       )}
     </main>
   );

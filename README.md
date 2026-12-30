@@ -33,3 +33,6 @@ npm.cmd run test:e2e  # 构建并运行端到端测试（Playwright）
 - [ ] 点击“删除”后卡片消失并出现 5 秒“撤销”条，点击“撤销”可恢复记录。
 - [ ] 点击“编辑”添加备注与标签后，使用顶部搜索框、平台筛选与标签筛选能准确过滤。
 - [ ] 点击“导出 Markdown”，成功下载 `glint-export-YYYYMMDD.md` 且内容完整。
+- [ ] 点击顶部“AI 设置”，选择服务商（DeepSeek / OpenAI / Gemini / Kimi 或自定义兼容接口）并填入 API Key 保存。
+- [ ] 点击单条卡片上的 `✨ AI 整理`，自动生成一句核心观点写入备注，并推荐 1–3 个标签。
+- [ ] 点击顶部 `✨ AI 总结`，对当前筛选（或全部）灵感生成结构化主题综述，支持复制与导出 `glint-ai-summary-YYYYMMDD.md`。

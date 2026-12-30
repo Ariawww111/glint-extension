@@ -2,11 +2,30 @@ import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AiService } from '../../src/core/ai';
 import type { GlintSource } from '../../src/core/types';
+import {
+  DEFAULT_AI_CONFIG,
+  type AiConfig,
+  type AiConfigStore,
+} from '../../src/storage/aiConfig';
 import { DexieGlintRepository } from '../../src/storage/dexieRepository';
 import { SidePanelApp } from '../../src/ui/SidePanelApp';
 
 let dbCounter = 0;
+
+function createMemoryAiConfigStore(initial?: Partial<AiConfig>): AiConfigStore {
+  let current: AiConfig = { ...DEFAULT_AI_CONFIG, ...initial };
+  return {
+    load: () => ({ ...current }),
+    save: (next) => {
+      current = { ...next };
+    },
+    clear: () => {
+      current = { ...DEFAULT_AI_CONFIG };
+    },
+  };
+}
 
 describe('SidePanelApp', () => {
   let dbName: string;
@@ -264,5 +283,70 @@ describe('SidePanelApp', () => {
       />,
     );
     expect(await screen.findByText(/快捷键未绑定/)).toBeInTheDocument();
+  });
+
+  it('opens AI settings when refining without config, then refines card and summarizes collection', async () => {
+    await repo.add({
+      text: '把碎片化的 AI 对话提炼成结构化卡片',
+      source: geminiSource,
+    });
+
+    const aiConfigStore = createMemoryAiConfigStore();
+    const aiService: AiService = {
+      refineGlint: vi.fn().mockResolvedValue({
+        summary: '将碎片对话转化为可复用知识卡片',
+        tags: ['知识管理', 'AI'],
+      }),
+      summarizeGlints: vi.fn().mockResolvedValue(
+        '## 核心主题\n- 知识沉淀\n\n## 关键洞察\n- 提炼卡片价值高 [#1]',
+      ),
+    };
+    const onExport = vi.fn();
+    const fixedTime = new Date(2026, 11, 29, 22, 40).getTime();
+
+    render(
+      <SidePanelApp
+        repo={repo}
+        aiService={aiService}
+        aiConfigStore={aiConfigStore}
+        now={() => fixedTime}
+        onExport={onExport}
+        subscribeChanges={() => () => {}}
+      />,
+    );
+
+    expect(
+      await screen.findByText('把碎片化的 AI 对话提炼成结构化卡片'),
+    ).toBeInTheDocument();
+
+    // Unconfigured refine opens AI settings with hint
+    fireEvent.click(screen.getByRole('button', { name: '✨ AI 整理' }));
+    expect(screen.getByRole('dialog', { name: 'AI 设置' })).toBeInTheDocument();
+    expect(screen.getByText(/请先配置 AI 模型/)).toBeInTheDocument();
+
+    // Fill API key and save
+    fireEvent.change(screen.getByLabelText('API Key'), {
+      target: { value: 'sk-unit-test' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
+    expect(screen.queryByRole('dialog', { name: 'AI 设置' })).not.toBeInTheDocument();
+
+    // Now refine succeeds and updates note & tags
+    fireEvent.click(screen.getByRole('button', { name: '✨ AI 整理' }));
+    expect(
+      await screen.findByText('将碎片对话转化为可复用知识卡片'),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: '#知识管理' }).length).toBeGreaterThan(0);
+
+    // Collection AI summary & export
+    fireEvent.click(screen.getByRole('button', { name: '✨ AI 总结' }));
+    expect(await screen.findByText(/提炼卡片价值高/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '导出总结' }));
+    await waitFor(() => {
+      expect(onExport).toHaveBeenCalledWith(
+        '## 核心主题\n- 知识沉淀\n\n## 关键洞察\n- 提炼卡片价值高 [#1]',
+        'glint-ai-summary-20261229.md',
+      );
+    });
   });
 });

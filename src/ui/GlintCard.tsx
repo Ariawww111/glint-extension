@@ -16,6 +16,8 @@ export interface GlintCardProps {
     patch: Partial<Pick<Glint, 'note' | 'tags'>>,
   ) => void | Promise<void>;
   onTagClick?: (tag: string) => void;
+  onAiRefine?: (glint: Glint) => void | Promise<void>;
+  aiRefining?: boolean;
 }
 
 const PLATFORM_BADGE_STYLES: Record<Platform, string> = {
@@ -37,6 +39,8 @@ export function GlintCard({
   onDelete,
   onUpdate,
   onTagClick,
+  onAiRefine,
+  aiRefining = false,
 }: GlintCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -215,7 +219,17 @@ export function GlintCard({
         >
           {glint.source.title || glint.source.url}
         </span>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-0.5">
+          {onAiRefine && !editing && (
+            <button
+              type="button"
+              disabled={aiRefining}
+              onClick={() => void onAiRefine(glint)}
+              className="rounded-md px-2 py-1 font-medium text-indigo-600 hover:bg-indigo-50 hover:text-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {aiRefining ? '整理中...' : '✨ AI 整理'}
+            </button>
+          )}
           {onUpdate && !editing && (
             <button
               type="button"
