@@ -11,6 +11,8 @@ export interface OverlayController {
 export interface CreateOverlayOptions {
   container: HTMLElement;
   onSaveClick: () => void | Promise<void>;
+  onButtonPressStart?: () => void;
+  onButtonPressEnd?: () => void;
 }
 
 const OVERLAY_STYLES = `
@@ -30,6 +32,7 @@ const OVERLAY_STYLES = `
     font-weight: 500;
     line-height: 1.2;
     cursor: pointer;
+    pointer-events: auto;
     box-shadow: 0 6px 18px rgba(15, 23, 42, 0.22);
     user-select: none;
     transition: transform 0.12s ease, background-color 0.12s ease;
@@ -64,7 +67,7 @@ const OVERLAY_STYLES = `
 `;
 
 export function createOverlayController(opts: CreateOverlayOptions): OverlayController {
-  const { container, onSaveClick } = opts;
+  const { container, onSaveClick, onButtonPressStart, onButtonPressEnd } = opts;
   const doc = container.ownerDocument;
 
   const style = doc.createElement('style');
@@ -82,18 +85,28 @@ export function createOverlayController(opts: CreateOverlayOptions): OverlayCont
   toast.setAttribute('role', 'status');
   toast.setAttribute('aria-live', 'polite');
 
-  const handleMouseDown = (event: MouseEvent) => {
+  const handlePressStart = (event: Event) => {
     event.preventDefault();
     event.stopPropagation();
+    onButtonPressStart?.();
+  };
+
+  const handlePressEnd = (event: Event) => {
+    event.stopPropagation();
+    onButtonPressEnd?.();
   };
 
   const handleClick = (event: MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
+    onButtonPressEnd?.();
     void onSaveClick();
   };
 
-  button.addEventListener('mousedown', handleMouseDown);
+  button.addEventListener('pointerdown', handlePressStart);
+  button.addEventListener('mousedown', handlePressStart);
+  button.addEventListener('pointerup', handlePressEnd);
+  button.addEventListener('mouseup', handlePressEnd);
   button.addEventListener('click', handleClick);
 
   container.append(style, button, toast);
@@ -133,7 +146,10 @@ export function createOverlayController(opts: CreateOverlayOptions): OverlayCont
     },
     destroy() {
       clearToastTimer();
-      button.removeEventListener('mousedown', handleMouseDown);
+      button.removeEventListener('pointerdown', handlePressStart);
+      button.removeEventListener('mousedown', handlePressStart);
+      button.removeEventListener('pointerup', handlePressEnd);
+      button.removeEventListener('mouseup', handlePressEnd);
       button.removeEventListener('click', handleClick);
       style.remove();
       button.remove();

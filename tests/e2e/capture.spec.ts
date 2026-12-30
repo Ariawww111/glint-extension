@@ -105,6 +105,7 @@ test('captures selected text via floating button, shows toast, persists to Index
     await expect(saveButton).toBeVisible();
     await saveButton.click();
 
+    await expect(saveButton).toBeHidden();
     const toast = page.locator('[data-glint-toast="true"]');
     await expect(toast).toBeVisible();
     await expect(toast).toHaveText('已记录');
@@ -133,6 +134,57 @@ test('captures selected text via floating button, shows toast, persists to Index
 
     const recordsAfterDuplicate = await readGlintsFromExtensionDb(extPage);
     expect(recordsAfterDuplicate).toHaveLength(1);
+  } finally {
+    await server.close();
+  }
+});
+
+test('still captures when host page clears selection on capture-phase pointerdown', async ({
+  context,
+  extensionId,
+}) => {
+  const server = await startFixtureServer();
+  try {
+    const page = await context.newPage();
+    await page.goto(server.url, { waitUntil: 'load' });
+    await page.locator('glint-overlay').waitFor({ state: 'attached' });
+
+    // Simulate SPA frameworks (e.g. Gemini/Angular/Radix) clearing selection on window capture pointerdown.
+    await page.evaluate(() => {
+      window.addEventListener(
+        'pointerdown',
+        () => {
+          window.getSelection()?.removeAllRanges();
+        },
+        true,
+      );
+    });
+
+    await page.evaluate(() => {
+      const el = document.querySelector('#quote-2');
+      if (!el) throw new Error('Missing #quote-2');
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+
+    const saveButton = page.locator('[data-glint-save-btn="true"]');
+    await expect(saveButton).toBeVisible();
+    await saveButton.click();
+
+    await expect(saveButton).toBeHidden();
+    const toast = page.locator('[data-glint-toast="true"]');
+    await expect(toast).toBeVisible();
+    await expect(toast).toHaveText('已记录');
+
+    const extPage = await context.newPage();
+    await extPage.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+    const records = await readGlintsFromExtensionDb(extPage);
+    expect(records).toHaveLength(1);
+    expect(records[0]?.text).toBe('第二段用于验证多条记录与去重逻辑。');
   } finally {
     await server.close();
   }

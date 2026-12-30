@@ -14,8 +14,53 @@ export default defineContentScript({
     let overlay: OverlayController | null = null;
     let pendingText = '';
     let scheduleTimer: ReturnType<typeof setTimeout> | null = null;
+    let pressResetTimer: ReturnType<typeof setTimeout> | null = null;
+    let isPressingButton = false;
+
+    const clearScheduleTimer = () => {
+      if (scheduleTimer !== null) {
+        clearTimeout(scheduleTimer);
+        scheduleTimer = null;
+      }
+    };
+
+    const clearPressResetTimer = () => {
+      if (pressResetTimer !== null) {
+        clearTimeout(pressResetTimer);
+        pressResetTimer = null;
+      }
+    };
+
+    const markButtonPressStart = () => {
+      clearScheduleTimer();
+      clearPressResetTimer();
+      isPressingButton = true;
+      // Fallback reset in case pointer is released outside the button and click never fires.
+      pressResetTimer = setTimeout(() => {
+        isPressingButton = false;
+        pressResetTimer = null;
+      }, 500);
+    };
+
+    const markButtonPressEnd = () => {
+      clearPressResetTimer();
+      // Keep the guard briefly so async selectionchange/mouseup ticks don't cancel the click.
+      pressResetTimer = setTimeout(() => {
+        isPressingButton = false;
+        pressResetTimer = null;
+      }, 0);
+    };
+
+    const isContextInvalidatedError = (err: unknown): boolean => {
+      if (!browser.runtime?.id) {
+        return true;
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      return message.includes('Extension context invalidated');
+    };
 
     const saveCurrentSelection = async () => {
+      clearScheduleTimer();
       const snapshot = readSelectionSnapshot(window);
       const textToSave = snapshot?.text ?? pendingText;
       if (!isValidCapture(textToSave)) {
@@ -23,6 +68,7 @@ export default defineContentScript({
         return;
       }
 
+      pendingText = '';
       overlay?.hideButton();
       const message: SaveSelectionMessage = {
         type: 'SAVE_SELECTION',
@@ -37,19 +83,30 @@ export default defineContentScript({
           | undefined;
         if (res?.ok) {
           overlay?.showToast('已记录');
+        } else {
+          console.error('Glint save returned error:', res);
+          overlay?.showToast('记录失败，请重试', 2000);
         }
       } catch (err) {
         console.error('Glint save failed:', err);
+        if (isContextInvalidatedError(err)) {
+          overlay?.showToast('扩展已更新，请刷新页面后重试', 2500);
+        } else {
+          overlay?.showToast('记录失败，请重试', 2000);
+        }
       }
     };
 
     const ui = await createShadowRootUi(ctx, {
       name: 'glint-overlay',
       position: 'overlay',
+      zIndex: 2147483647,
       onMount(container) {
         overlay = createOverlayController({
           container,
           onSaveClick: saveCurrentSelection,
+          onButtonPressStart: markButtonPressStart,
+          onButtonPressEnd: markButtonPressEnd,
         });
         return overlay;
       },
@@ -59,6 +116,13 @@ export default defineContentScript({
       },
     });
     ui.mount();
+
+    const isEventInsideOverlay = (event?: Event): boolean => {
+      if (!event) {
+        return false;
+      }
+      return event.composedPath().includes(ui.shadowHost);
+    };
 
     const updateButtonFromSelection = () => {
       const snapshot = readSelectionSnapshot(window);
@@ -76,10 +140,11 @@ export default defineContentScript({
       overlay?.showButton(pos);
     };
 
-    const scheduleSelectionCheck = () => {
-      if (scheduleTimer !== null) {
-        clearTimeout(scheduleTimer);
+    const scheduleSelectionCheck = (event?: Event) => {
+      if (isPressingButton || isEventInsideOverlay(event)) {
+        return;
       }
+      clearScheduleTimer();
       scheduleTimer = setTimeout(() => {
         scheduleTimer = null;
         updateButtonFromSelection();
@@ -87,6 +152,9 @@ export default defineContentScript({
     };
 
     const handleSelectionChange = () => {
+      if (isPressingButton) {
+        return;
+      }
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed || !isValidCapture(sel.toString())) {
         pendingText = '';
@@ -95,12 +163,14 @@ export default defineContentScript({
     };
 
     const handleScroll = () => {
+      if (isPressingButton) {
+        return;
+      }
       overlay?.hideButton();
     };
 
     const handleMouseDown = (event: MouseEvent) => {
-      const path = event.composedPath();
-      if (path.includes(ui.shadowHost)) {
+      if (isEventInsideOverlay(event)) {
         return;
       }
       overlay?.hideButton();
@@ -136,9 +206,8 @@ export default defineContentScript({
     browser.runtime.onMessage.addListener(handleMessage);
 
     ctx.onInvalidated(() => {
-      if (scheduleTimer !== null) {
-        clearTimeout(scheduleTimer);
-      }
+      clearScheduleTimer();
+      clearPressResetTimer();
       document.removeEventListener('mouseup', scheduleSelectionCheck);
       document.removeEventListener('keyup', scheduleSelectionCheck);
       document.removeEventListener('selectionchange', handleSelectionChange);
